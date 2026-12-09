@@ -164,6 +164,17 @@ class GaussianLikelihood(LikelihoodStrategy):
         """
         # assert  Ověřte, že xc je matice np.ndarray (ndim == 2)
         # assert  Ověřte, že třída má alespoň jeden vzorek
+
+        assert isinstance(xc, np.ndarray) and xc.ndim == 2
+        assert xc.shape[0] > 0
+        assert var_floor >= 0
+
+        self.mu_ = np.mean(xc, axis=0)
+        self.var_ = np.var(xc, axis=0) + var_floor
+
+        return self
+
+
         raise NotImplementedError(
             "Ukol: doplnte GaussianLikelihood.fit -- stredni hodnota a rozptyl kazdeho "
             "priznaku jedne tridy (+ var_floor)."
@@ -192,6 +203,20 @@ class GaussianLikelihood(LikelihoodStrategy):
         """
         # assert  Ověřte, že strategie je naučená (mu_ a var_ nejsou None)
         # assert  Ověřte, že x má tvar (m, d) se stejným d jako mu_
+
+        assert self.mu_ is not None
+        assert self.var_ is not None
+        assert isinstance(x, np.ndarray) and x.ndim == 2
+        assert x.shape[1] == self.mu_.shape[0]
+
+        log_density = -0.5 * (
+            np.log(2.0 * np.pi * self.var_)
+            + ((x - self.mu_) ** 2) / self.var_
+        )
+
+        return np.sum(log_density, axis=1)
+
+
         raise NotImplementedError(
             "Ukol: doplnte GaussianLikelihood.log_prob -- log-hustota kazdeho priznaku "
             "a jejich soucet pres priznaky (naivni predpoklad)."
@@ -229,6 +254,20 @@ def make_likelihood(name: str) -> LikelihoodStrategy:
     ``ValueError``:
         Pokud ``name`` neni v registru (hlaska vyjmenuje povolena jmena).
     """
+
+    registry = {
+        "gaussian": GaussianLikelihood
+    }
+
+    if name not in registry:
+        raise ValueError(
+            f"Neznama strategie '{name}'. "
+            f"Povolene strategie: {list(registry.keys())}"
+        )
+
+    return registry[name]()
+
+
     raise NotImplementedError(
         "Ukol: doplnte make_likelihood -- tovarni funkce, ktera podle jmena z config.yaml "
         "vytvori novou strategii (registr v docstringu)."

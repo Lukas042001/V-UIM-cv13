@@ -36,8 +36,17 @@ def accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     float
         Cislo z ``[0, 1]`` (python ``float``, ne ``np.float64``).
     """
+
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
+
+    assert y_true.shape == y_pred.shape
+    assert y_true.size > 0
+
+    return float(np.mean(y_true == y_pred))
+
+    # y_true = np.asarray(y_true)
+    # y_pred = np.asarray(y_pred)
     # assert  Ověřte, že y_true a y_pred mají stejný tvar
     # assert  Ověřte, že pole nejsou prázdná
     raise NotImplementedError(
@@ -76,8 +85,38 @@ def confusion_matrix(y_true: np.ndarray, y_pred: np.ndarray,
     np.ndarray
         Matice tvaru ``(k, k)`` typu ``int``; soucet vsech prvku je ``n``.
     """
+
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
+
+    assert y_true.shape == y_pred.shape
+
+    if labels is None:
+        labels = np.unique(
+            np.concatenate((y_true, y_pred))
+        )
+    else:
+        labels = np.asarray(labels)
+
+    k = len(labels)
+
+    label_to_index = {
+        label: i
+        for i, label in enumerate(labels)
+    }
+
+    cm = np.zeros((k, k), dtype=int)
+
+    for true, pred in zip(y_true, y_pred):
+        i = label_to_index[true]
+        j = label_to_index[pred]
+
+        cm[i, j] += 1
+
+    return cm
+
+    # y_true = np.asarray(y_true)
+    # y_pred = np.asarray(y_pred)
     # assert  Ověřte, že y_true a y_pred mají stejný tvar
     raise NotImplementedError(
         "Ukol: doplnte confusion_matrix -- matice (k, k), radky = skutecne tridy, "

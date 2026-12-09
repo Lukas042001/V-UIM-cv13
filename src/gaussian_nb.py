@@ -121,6 +121,35 @@ class GaussianNB(BaseClassifier):
         """
         x = np.asarray(x, dtype=float)
         y = np.asarray(y)
+
+        assert x.ndim == 2
+        assert y.ndim == 1
+        assert x.shape[0] == y.shape[0]
+        assert x.shape[0] > 0
+
+        self.classes_ = np.unique(y)
+
+        var_floor = self._var_floor(x)
+
+        priors = []
+        likelihoods = []
+
+        for c in self.classes_:
+            xc = x[y == c]
+
+            priors.append(len(xc) / len(x))
+
+            likelihood = self.likelihood_factory()
+            likelihood.fit(xc, var_floor)
+
+            likelihoods.append(likelihood)
+
+        self.class_prior_ = np.asarray(priors, dtype=float)
+        self.likelihoods_ = likelihoods
+
+        return self
+
+
         # assert  Ověřte, že x je matice (ndim == 2)
         # assert  Ověřte, že y má tvar (n,) se stejným počtem vzorků jako x
         raise NotImplementedError(
@@ -154,7 +183,24 @@ class GaussianNB(BaseClassifier):
         np.ndarray
             Tvar ``(m, k)``, sloupce v poradi ``classes_``.
         """
-        x = np.asarray(x, dtype=float)
+
+        assert self.classes_ is not None
+        assert isinstance(x, np.ndarray) and x.ndim == 2
+
+        jll = np.empty(
+            (x.shape[0], len(self.classes_)),
+            dtype=float
+        )
+
+        for i, likelihood in enumerate(self.likelihoods_):
+            jll[:, i] = (
+                np.log(self.class_prior_[i])
+                + likelihood.log_prob(x)
+            )
+
+        return jll
+
+        # x = np.asarray(x, dtype=float)
         # assert  Ověřte, že model je natrénovaný (self.classes_ není None)
         # assert  Ověřte, že x je matice (ndim == 2)
         raise NotImplementedError(
@@ -178,6 +224,15 @@ class GaussianNB(BaseClassifier):
         np.ndarray
             Predikovane tridy, tvar ``(m,)``.
         """
+
+        jll = self.predict_joint_log_proba(
+            np.asarray(x, dtype=float)
+        )
+
+        indices = np.argmax(jll, axis=1)
+
+        return self.classes_[indices]
+
         raise NotImplementedError(
             "Ukol: doplnte GaussianNB.predict -- trida s nejvyssim log P(c) + log p(x | c)."
         )
@@ -208,6 +263,28 @@ class GaussianNB(BaseClassifier):
         np.ndarray
             Tvar ``(m, k)``, kazdy radek ma soucet 1.
         """
+
+        jll = self.predict_joint_log_proba(
+            np.asarray(x, dtype=float)
+        )
+
+        jll = jll - np.max(
+            jll,
+            axis=1,
+            keepdims=True
+        )
+
+        probabilities = np.exp(jll)
+
+        probabilities /= np.sum(
+            probabilities,
+            axis=1,
+            keepdims=True
+        )
+
+        return probabilities
+
+
         raise NotImplementedError(
             "Ukol: doplnte GaussianNB.predict_proba -- normalizace sdruzenych logaritmu "
             "na P(c | x) trikem log-sum-exp (odecteni radkoveho maxima)."
@@ -254,12 +331,34 @@ class GaussianNB(BaseClassifier):
         path : str
             Cesta k souboru, musi koncit ``.npz``.
         """
+
+        assert self.classes_ is not None
+        assert path.endswith(".npz")
+
+        likelihood = self.likelihoods_[0]
+
+        data = {
+            "classes": self.classes_,
+            "prior": self.class_prior_,
+            "smoothing": self.var_smoothing,
+            "likelihood": likelihood.name,
+        }
+
+        for key in likelihood.state_keys:
+            data[f"lik_{key}"] = np.stack([
+                lik.state_dict()[key]
+                for lik in self.likelihoods_
+            ])
+
+        np.savez(path, **data)
+
+
         # assert  Ověřte, že model je natrénovaný (self.classes_ není None)
         # assert  Ověřte, že path končí na .npz
-        raise NotImplementedError(
-            "Ukol: doplnte GaussianNB.save -- ulozte naucene parametry do .npz "
-            "(klice v docstringu)."
-        )
+        # raise NotImplementedError(
+        #     "Ukol: doplnte GaussianNB.save -- ulozte naucene parametry do .npz "
+        #     "(klice v docstringu)."
+        # )
 
     @classmethod
     def load(cls, path: str) -> "GaussianNB":
@@ -291,6 +390,37 @@ class GaussianNB(BaseClassifier):
             Model pripraveny k ``predict`` bez noveho treninku.
         """
         # assert  Ověřte, že soubor path existuje
+
+        assert os.path.exists(path)
+
+        with np.load(path, allow_pickle=False) as data:
+            name = str(data["likelihood"])
+            factory = lambda: make_likelihood(name)
+
+            model = cls(
+                factory,
+                float(data["smoothing"])
+            )
+
+            model.classes_ = data["classes"].copy()
+            model.class_prior_ = data["prior"].copy()
+
+            model.likelihoods_ = []
+
+            for i in range(len(model.classes_)):
+                likelihood = factory()
+
+                state = {
+                    key: data[f"lik_{key}"][i]
+                    for key in likelihood.state_keys
+                }
+
+                likelihood.load_state_dict(state)
+                model.likelihoods_.append(likelihood)
+
+        return model
+
+
         raise NotImplementedError(
             "Ukol: doplnte GaussianNB.load -- nactete .npz a sestavte z nej novou instanci "
             "s tovarnou make_likelihood podle ulozeneho jmena."
